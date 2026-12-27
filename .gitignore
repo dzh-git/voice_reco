@@ -1,0 +1,75 @@
+# ==========================================
+# VoiceSnap 极简 .gitignore (仅保留核心源码)
+# ==========================================
+
+# 1. 默认忽略所有文件
+*
+
+# 2. 允许特定的根目录文件
+!LICENSE
+!README.md
+!CHANGELOG.md
+!screenshot.png
+!.gitignore
+!CLAUDE.md
+
+# 3. 允许特定的源码目录及其内容
+!VoiceSnap.Engine/
+!VoiceSnap.Engine/**
+!VoiceSnapWPF/
+!VoiceSnapWPF/**
+!VoiceSnapGo/
+!VoiceSnapGo/**
+!VoiceSnapWin7/
+!VoiceSnapWin7/**
+!docs/
+!docs/*.md
+!scripts/
+!scripts/*.ps1
+!scripts/*.py
+!scripts/*.cmd
+!tests/
+!tests/*.py
+!tests/*.html
+
+# 4. 在允许的目录中，重新忽略不需要的产物
+**/bin/
+**/obj/
+**/publish/
+**/models/
+**/*.exe
+**/*.onnx
+**/*.dll
+**/*.pdb
+**/*.user
+**/*.suo
+**/*.cache
+**/.vs/
+**/.vscode/
+**/redist/
+# Go / Node artifacts
+**/node_modules/
+**/*.syso
+**/*.log
+**/frontend/dist/
+**/PLAN.md
+**/config.json
+**/history.json
+**/instructions.md
+**/.env*
+**/__pycache__/
+**/*.pcm
+**/*.wav
+**/capture.partial
+**/Daily/
+**/Background/*.md
+**/Pending/
+**/????-??-??.md
+**/.DS_Store
+**/.task/
+**/build/release/
+# Win7 SFX build artifacts
+**/*.zip
+**/*.7z
+**/*.sfx
+**/install.bat
