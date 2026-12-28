@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "id": "demo-meeting-001",
+  "started_at": "2026-12-27T09:30:00+08:00",
+  "ended_at": "2026-12-27T09:31:00+08:00",
+  "tracks": [
+    {"source": "transcript", "path": "meeting.vtt"}
+  ]
+}

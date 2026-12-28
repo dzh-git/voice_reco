@@ -1,5 +1,7 @@
 > 本目录已改为离线版。以下是原版历史开发指南。当前构建、交付范围和隐私要求以 README.md、docs/OFFLINE-USAGE.zh-CN.md、scripts/build-offline.ps1 为准。原生版使用可关闭的本地每日文字记录。不要恢复自动下载、更新、旧 history.json 或剪贴板输入。
 
+> 公司会议接入请先读 [AGENTS.md](AGENTS.md) 和 [内网任务书](docs/MEETING-AGENT.zh-CN.md)，当前交付目标位于 `VoiceSnapWin7/`。
+
 # VoiceSnap 项目指南
 
 ## 项目结构

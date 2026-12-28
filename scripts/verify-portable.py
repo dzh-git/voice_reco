@@ -45,7 +45,10 @@ if __name__ == '__main__':
         with path.open('rb') as stream:
             assert hashlib.file_digest(stream, 'sha256').hexdigest() == expected, name
     forbidden = {'config.json', 'history.json', 'app.log', 'errors.log', 'Pending', 'Background', 'Daily', 'capture.partial'}
-    assert not any(app.rglob('*.pcm')), 'Pending audio included in package'
+    forbidden.update({'MeetingInbox', 'MeetingCapture', 'MeetingJobs', 'MeetingState',
+                      'Meetings', 'BackgroundState', 'ready.json', 'company-local'})
+    assert not any(p.suffix.lower() in {'.pcm', '.wav', '.srt', '.vtt', '.request'}
+                   for p in app.rglob('*')), 'Meeting or pending data included in package'
     assert not any(path.name in forbidden for path in app.rglob('*'))
     assert not any(app.rglob('????-??-??.md')), 'Daily transcript included in package'
     wav = next((ROOT / '.build-tools/sensevoice').rglob('zh.wav'))

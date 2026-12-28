@@ -11,7 +11,7 @@ import (
 	"time"
 	"voicesnap/internal/audio"
 	"voicesnap/internal/journal"
-	"voicesnap/internal/textproc"
+	"voicesnap/internal/meeting"
 )
 
 const (
@@ -165,15 +165,13 @@ func (q *Queue) ProcessOne(recognize func([]float32) (string, error)) error {
 		if err != nil {
 			return err
 		}
-		samples := audio.Samples(pcm)
+		text, err := meeting.DecodeClip(pcm, recognize)
 		clear(pcm)
-		text, err := recognize(samples)
-		clear(samples)
 		if err != nil {
 			return err
 		}
-		if text = textproc.PostProcess(text); text != "" {
-			if err = journal.AppendBackground(j.start, text, filepath.Base(j.path)); err != nil {
+		if text != "" {
+			if err = journal.AppendBackground(j.start, time.Duration(j.size)*time.Second/audio.BytesPerSecond, text, filepath.Base(j.path)); err != nil {
 				return err
 			}
 		}

@@ -32,12 +32,14 @@ type Recorder struct {
 	device *malgo.Device
 
 	// PCM buffer (16-bit signed, little-endian)
-	pcmBuf     []byte
-	background chan<- Clip
-	segment    Clip
-	quiet      int
-	lastFrame  time.Time
-	dropped    uint64
+	pcmBuf        []byte
+	background    chan<- Clip
+	meeting       func(time.Time, []byte)
+	meetingActive func() bool
+	segment       Clip
+	quiet         int
+	lastFrame     time.Time
+	dropped       uint64
 
 	// Preferred device name (empty = system default)
 	preferredDevice string
@@ -186,7 +188,7 @@ func (r *Recorder) ensureDevice() error {
 func (r *Recorder) endManual() {
 	r.mu.Lock()
 	r.isRecording = false
-	closeDevice := r.background == nil
+	closeDevice := r.background == nil && r.meeting == nil
 	r.mu.Unlock()
 	if closeDevice {
 		r.stopDevice()
@@ -296,6 +298,18 @@ func (r *Recorder) stopDevice() {
 func (r *Recorder) onData(input []byte) {
 	r.mu.Lock()
 
+	if !r.isRecording && r.meeting != nil {
+		now := time.Now()
+		r.meeting(now, input)
+		if r.meetingActive == nil || r.meetingActive() || r.background == nil {
+			r.lastFrame = now
+			if len(r.segment.PCM) > 0 {
+				r.flushLocked()
+			}
+			r.mu.Unlock()
+			return
+		}
+	}
 	if !r.isRecording && r.background == nil {
 		r.mu.Unlock()
 		return

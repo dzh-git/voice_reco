@@ -32,6 +32,8 @@ const (
 	wmDestroy          = 0x0002
 	wmClose            = 0x0010
 	wmPowerBroadcast   = 0x0218
+	wmTimer            = 0x0113
+	autoTimer          = 21
 	pbtSuspend         = 4
 	pbtResumeAutomatic = 18
 
@@ -81,6 +83,7 @@ var (
 	kern32T = syscall.NewLazyDLL("kernel32.dll")
 
 	procShellNotifyIcon   = shell32.NewProc("Shell_NotifyIconW")
+	procSetTimer          = user32T.NewProc("SetTimer")
 	procRegisterClassExW  = user32T.NewProc("RegisterClassExW")
 	procCreateWindowExW   = user32T.NewProc("CreateWindowExW")
 	procDefWindowProcW    = user32T.NewProc("DefWindowProcW")
@@ -130,9 +133,10 @@ type trayPoint struct{ x, y int32 }
 var gTray *Tray
 
 type Tray struct {
-	app  *App
-	hwnd uintptr
-	nid  notifyIconData
+	app     *App
+	hwnd    uintptr
+	nid     notifyIconData
+	exiting bool
 }
 
 func NewTray(app *App) *Tray {
@@ -142,9 +146,20 @@ func NewTray(app *App) *Tray {
 func trayWndProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 	t := gTray
 	switch msg {
+	case wmTimer:
+		if t != nil && wp == autoTimer {
+			t.refreshAuto()
+			return 0
+		}
 	case wmPowerBroadcast:
 		if t != nil && (wp == pbtSuspend || wp == pbtResumeAutomatic) {
 			t.app.setSuspended(wp == pbtSuspend)
+			if wp == pbtSuspend {
+				t.stopMeeting()
+			} else {
+				t.app.meet.retry = time.Time{}
+				t.refreshAuto()
+			}
 		}
 		return 1
 	case wmTrayMsg:
@@ -217,6 +232,8 @@ func (t *Tray) Run() {
 		hIcon:            hIcon,
 	}
 	t.updateTip(nimAdd)
+	procSetTimer.Call(t.hwnd, autoTimer, 3000, 0)
+	t.refreshAuto()
 
 	// Message loop
 	var m trayMsg
@@ -246,7 +263,25 @@ func (t *Tray) updateTip(action uintptr) {
 		state += " · 后台录音开启"
 	}
 	t.app.mu.Unlock()
-	copy(t.nid.szTip[:], syscall.StringToUTF16(appName+" · "+state))
+	if live := t.app.meet.live; live != nil {
+		state = "会议录音中"
+		if !live.Recording() {
+			state = "自动会议待命 · 最近 60 秒缓冲"
+		}
+		if live.Muted() {
+			state += " · 本地麦克风暂停"
+		} else {
+			state += " · 麦克风与默认播放设备"
+		}
+	} else if t.app.meet.reason != "" {
+		state = t.app.meet.reason
+	}
+	var tip [128]uint16
+	copy(tip[:], syscall.StringToUTF16(appName+" · "+state))
+	if action == nimModify && tip == t.nid.szTip {
+		return
+	}
+	t.nid.szTip = tip
 	procShellNotifyIcon.Call(action, uintptr(unsafe.Pointer(&t.nid)))
 }
 
@@ -302,6 +337,8 @@ func (t *Tray) showContextMenu() {
 		label, _ := syscall.UTF16PtrFromString(cn)
 		procAppendMenuW.Call(hMenu, flags, id, uintptr(unsafe.Pointer(label)))
 	}
+	t.meetingMenu(appendItem)
+	procAppendMenuW.Call(hMenu, mfSeparator, 0, 0)
 	journalFlag := uintptr(mfUnchecked)
 	if t.journalEnabled() {
 		journalFlag = mfChecked
@@ -317,6 +354,9 @@ func (t *Tray) showContextMenu() {
 	}
 	appendItem(idMenuBackground, flag, "后台持续记录", "Background Recording")
 	if enabled {
+		if t.app.meet.live != nil && t.app.meet.live.Recording() {
+			status = "会议期间暂停日常采集"
+		}
 		appendItem(0, mfGrayed, status, status)
 	}
 	appendItem(idMenuBackgroundToday, mfString, "查看今日后台记录", "View Today's Background Transcript")
@@ -382,6 +422,8 @@ func (t *Tray) showContextMenu() {
 
 	// Handle the selected command directly (TPM_RETURNCMD returns the ID)
 	switch cmd {
+	case menuImport, menuInbox, menuWatch, menuReviews, menuRecord, menuMic, menuAuto, menuFlush:
+		t.handleMeeting(cmd)
 	case idMenuToday, idMenuFolder, idMenuBackgroundToday, idMenuBackgroundFolder:
 		t.openJournal(cmd == idMenuToday || cmd == idMenuBackgroundToday, cmd == idMenuBackgroundToday || cmd == idMenuBackgroundFolder)
 	case idMenuBackground:
@@ -423,5 +465,7 @@ func (t *Tray) showContextMenu() {
 }
 
 func (t *Tray) removeTrayIcon() {
+	t.exiting = true
+	t.stopMeeting()
 	procShellNotifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&t.nid)))
 }

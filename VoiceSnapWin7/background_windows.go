@@ -9,6 +9,7 @@ import (
 	"voicesnap/internal/config"
 	"voicesnap/internal/engine"
 	"voicesnap/internal/logger"
+	"voicesnap/internal/meeting"
 )
 
 // Status and preferences are protected by App.mu. Audio callbacks never
@@ -184,6 +185,7 @@ func (a *App) setWork(status string) {
 // Refresh CPU load every five seconds. Before each queued clip, also
 // recheck foreground activity, the hotkey, and the enable switch.
 func (a *App) transcribeLoop() {
+	var tasks meeting.Tasks
 	var model engine.Engine
 	release := func() {
 		if model != nil {
@@ -202,22 +204,38 @@ func (a *App) transcribeLoop() {
 		case <-a.ctx.Done():
 			return
 		case <-a.bg.workChanged:
+			tasks.Wake()
 		case <-timer.C:
 		}
-		if !a.backgroundEnabled() {
+		a.mu.Lock()
+		watch, suspended := a.cfg.MeetingInbox, a.bg.suspended
+		a.mu.Unlock()
+		job := tasks.Next(watch)
+		a.mu.Lock()
+		a.meet.status = tasks.Status
+		a.mu.Unlock()
+		if suspended || job == nil && !a.backgroundEnabled() {
 			release()
 			a.setWork("")
 			meter = background.Meter{}
 			sampled, next = time.Time{}, time.Time{}
-			timer.Stop()
+			timer.Reset(20 * time.Second)
+			continue
+		}
+		if job != nil && !job.NeedsAudio() {
+			tasks.Advance(nil)
+			timer.Reset(0)
 			continue
 		}
 		if time.Since(sampled) >= 5*time.Second {
 			cpu = meter.Sample()
 			sampled = time.Now()
 		}
-		mode := a.backgroundMode(cpu, background.Idle())
+		mode := a.workMode(cpu, job != nil)
 		if mode == background.Wait || time.Now().Before(next) {
+			if job != nil && tasks.Status == "会议等待处理" {
+				tasks.Status = "会议等待空闲转写"
+			}
 			n, _ := a.bg.queue.Stats()
 			if n == 0 {
 				a.setWork("")
@@ -237,15 +255,26 @@ func (a *App) transcribeLoop() {
 			if err != nil {
 				logger.Error("background engine failed")
 				a.setWork("模型失败，稍后重试")
+				if job != nil {
+					tasks.Status = "后台模型加载失败，稍后重试"
+				}
 				next = time.Now().Add(time.Minute)
 				timer.Reset(time.Second)
 				continue
 			}
 		}
 		releaseAt = time.Now().Add(2 * time.Minute)
-		mode = a.backgroundMode(cpu, background.Idle())
+		mode = a.workMode(cpu, job != nil)
 		if mode == background.Wait {
 			timer.Reset(time.Second)
+			continue
+		}
+		if job != nil {
+			tasks.Advance(model.Recognize)
+			if mode == background.Slow {
+				next = time.Now().Add(5 * time.Second)
+			}
+			timer.Reset(0)
 			continue
 		}
 		a.setWork("转写中")
@@ -261,4 +290,14 @@ func (a *App) transcribeLoop() {
 		}
 		timer.Reset(0)
 	}
+}
+
+func (a *App) workMode(cpu int, meetingJob bool) background.Mode {
+	if !meetingJob {
+		return a.backgroundMode(cpu, background.Idle())
+	}
+	a.mu.Lock()
+	busy := a.bg.suspended || a.ctx.Err() != nil || a.eng == nil || a.isRecording || a.isProcessing || a.hotkeyActive || a.isRecordingHotkey
+	a.mu.Unlock()
+	return background.Schedule(cpu, background.Idle(), 0, busy)
 }

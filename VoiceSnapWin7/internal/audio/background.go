@@ -4,9 +4,9 @@ import "time"
 
 const (
 	BytesPerSecond = sampleRate * channels * bitsPerSample / 8
-	MaxClipBytes   = 30 * BytesPerSecond
-	preRoll        = BytesPerSecond / 2
-	endSilence     = BytesPerSecond * 12 / 10
+	MaxClipBytes   = 120 * BytesPerSecond
+	preRoll        = 3 * BytesPerSecond / 2
+	endSilence     = BytesPerSecond * 6
 )
 
 type Clip struct {
@@ -20,7 +20,7 @@ func (r *Recorder) SetBackground(out chan<- Clip) error {
 	r.lifecycle.Lock()
 	defer r.lifecycle.Unlock()
 	r.mu.Lock()
-	manual := r.isRecording
+	manual := r.isRecording || r.meeting != nil
 	stale := time.Since(r.lastFrame) > 10*time.Second
 	if r.background != out || stale {
 		r.flushLocked()
@@ -45,7 +45,7 @@ func (r *Recorder) DroppedClips() uint64 {
 	return r.dropped
 }
 
-// Idle PCM is bounded to a half second. Start is zero until the first
+// Idle PCM is bounded to 1.5 seconds. Start is zero until the first
 // above-threshold frame. Only copy from malgo's borrowed callback buffer.
 func (r *Recorder) feedLocked(now time.Time, pcm []byte, loud bool) {
 	s := &r.segment
@@ -81,6 +81,11 @@ func (r *Recorder) feedLocked(now time.Time, pcm []byte, loud bool) {
 // Transfer ownership to the writer. Never wait for disk or ASR here.
 func (r *Recorder) flushLocked() {
 	s := r.segment
+	if r.quiet > BytesPerSecond/2 {
+		keep := len(s.PCM) - r.quiet + BytesPerSecond/2
+		clear(s.PCM[keep:])
+		s.PCM = s.PCM[:keep]
+	}
 	r.segment = Clip{}
 	r.quiet = 0
 	if !s.Start.IsZero() {

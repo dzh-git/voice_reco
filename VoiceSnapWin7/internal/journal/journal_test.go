@@ -45,3 +45,22 @@ func TestMissingUserDirectoryDoesNotFallBackToProgramFolder(t *testing.T) {
 		t.Fatal("unexpected fallback")
 	}
 }
+
+func TestCompactBackground(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("LOCALAPPDATA", root)
+	t0 := time.Date(2026, 12, 28, 10, 0, 0, 0, time.Local)
+	for _, info := range []struct {
+		minutes int
+		id      string
+	}{{0, "first"}, {1, "second"}, {1, "second"}, {12, "last"}} {
+		if err := AppendBackground(t0.Add(time.Duration(info.minutes)*time.Minute), 5*time.Second, info.id, info.id+".pcm"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(root, "VoiceSnap", "Background", "2026-12-28.md"))
+	s := string(b)
+	if err != nil || strings.Contains(s, ".pcm") || strings.Count(s, "## ") != 2 || strings.Count(s, "second") != 1 || !strings.Contains(s, "10:12") {
+		t.Fatal(s, err)
+	}
+}

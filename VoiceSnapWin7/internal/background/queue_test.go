@@ -57,7 +57,7 @@ func TestQueueRestartFailureAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(blocked)
-	if err != nil || strings.Count(string(data), "今天的计划") != 1 || !strings.Contains(string(data), "23:59:55") || strings.Contains(string(data), "<|zh|>") {
+	if err != nil || strings.Count(string(data), "今天的计划") != 1 || !strings.Contains(string(data), "23:59") || strings.Contains(string(data), "<|zh|>") || strings.Contains(string(data), ".pcm") {
 		t.Fatal("wrong capture date, text or duplicate after replay", err)
 	}
 	files, err := os.ReadDir(filepath.Join(root, "VoiceSnap", "Pending"))

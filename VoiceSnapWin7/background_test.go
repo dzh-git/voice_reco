@@ -12,11 +12,89 @@ import (
 	"voicesnap/internal/audio"
 	"voicesnap/internal/background"
 	"voicesnap/internal/engine"
+	"voicesnap/internal/meeting"
 )
+
+func TestMeetingLocalModel(t *testing.T) {
+	wav := os.Getenv("VOICESNAP_JOURNAL_WAV")
+	if wav == "" {
+		t.Skip("requires model and sample")
+	}
+	a, _, _, p, _ := testApp(t)
+	defer a.cancel()
+	if err := meeting.Submit(wav); err != nil {
+		t.Fatal(err)
+	}
+	q := meeting.Tasks{}
+	j := q.Next(false)
+	if j == nil {
+		t.Fatal(q.Status)
+	}
+	bg, err := engine.NewBackground()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bg.Close()
+	q.Advance(bg.Recognize)
+	b, err := os.ReadFile(j.Output)
+	if err != nil || !strings.Contains(string(b), "【混合音轨】") || p.count != 0 {
+		t.Fatal("meeting recognition failed", err, q.Status)
+	}
+	if _, err := os.Stat(wav); err != nil {
+		t.Fatal("lost source", err)
+	}
+	if q.Next(false) != nil {
+		t.Fatal("duplicate job")
+	}
+}
 
 type memoryMic struct {
 	out     chan<- audio.Clip
 	changed chan bool
+}
+
+func TestMeetingInboxWithoutBackground(t *testing.T) {
+	a, _, _, p, _ := testApp(t)
+	a.cfg.BackgroundRecording = false
+	a.cfg.MeetingInbox = true
+	d := filepath.Join(os.Getenv("LOCALAPPDATA"), "VoiceSnap", "MeetingInbox", "demo")
+	if err := os.MkdirAll(d, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"meeting.vtt", "ready.json"} {
+		b, err := os.ReadFile(filepath.Join("..", "examples", "meeting", "demo", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(d, name), b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.startBackground(&memoryMic{changed: make(chan bool, 2)})
+	defer a.cleanup()
+	out := filepath.Join(os.Getenv("LOCALAPPDATA"), "VoiceSnap", "Meetings", "2026-12-27", "demo-meeting-001.md")
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		b, err := os.ReadFile(out)
+		if err == nil {
+			s := string(b)
+			for _, line := range []string{"【同事】蓝色样机什么时候交付？", "【本人】我负责周四交付。", "【同事】改到周五。", "【本人】好，周五交付。"} {
+				_, rest, ok := strings.Cut(s, line)
+				if !ok {
+					t.Fatal("missing or misordered cue", string(b))
+				}
+				s = rest
+			}
+			if p.count != 0 || strings.Contains(string(b), "## ") {
+				t.Fatal("unexpected input or extra heading")
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func (*memoryMic) DroppedClips() uint64 { return 0 }
@@ -173,7 +251,7 @@ func TestBackgroundLocalModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(os.Getenv("LOCALAPPDATA"), "VoiceSnap", "Background", "2026-12-31.md"))
-	if err != nil || !strings.Contains(string(data), "20:45:32") || !strings.Contains(string(data), p.sent) || p.sent == "" || p.count != 1 {
+	if err != nil || !strings.Contains(string(data), "20:45") || !strings.Contains(string(data), p.sent) || p.sent == "" || p.count != 1 {
 		t.Fatal("simultaneous manual/background inference failed", err)
 	}
 }
@@ -217,7 +295,7 @@ func TestBackgroundAutoLocalModel(t *testing.T) {
 		}
 	}
 	data, err := os.ReadFile(filepath.Join(os.Getenv("LOCALAPPDATA"), "VoiceSnap", "Background", "2026-12-31.md"))
-	if err != nil || !strings.Contains(string(data), "20:45:32") || p.count != 0 {
+	if err != nil || !strings.Contains(string(data), "20:45") || p.count != 0 {
 		t.Fatal("automatic transcription failed", err)
 	}
 }

@@ -14,6 +14,9 @@ type Config struct {
 	SoundFeedback       bool   `json:"SoundFeedback"`
 	DailyJournal        bool   `json:"DailyJournal"`
 	BackgroundRecording bool   `json:"BackgroundRecording"`
+	MeetingInbox        bool   `json:"MeetingInbox"`
+	AutoMeeting         bool   `json:"AutoMeeting"`
+	MeetingMicPaused    bool   `json:"MeetingMicPaused"`
 	DeviceName          string `json:"DeviceName,omitempty"`
 	IndicatorX          int    `json:"IndicatorX,omitempty"`
 	IndicatorY          int    `json:"IndicatorY,omitempty"`
@@ -26,6 +29,7 @@ func Default() *Config {
 		AutoHide:      true,
 		SoundFeedback: true,
 		DailyJournal:  true,
+		AutoMeeting:   true,
 	}
 }
 

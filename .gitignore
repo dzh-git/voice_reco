@@ -12,6 +12,7 @@
 !screenshot.png
 !.gitignore
 !CLAUDE.md
+!AGENTS.md
 
 # 3. 允许特定的源码目录及其内容
 !VoiceSnap.Engine/
@@ -64,6 +65,21 @@
 **/Daily/
 **/Background/*.md
 **/Pending/
+**/BackgroundState/
+**/MeetingInbox/
+**/MeetingCapture/
+**/MeetingJobs/
+**/MeetingState/
+**/Meetings/
+**/company-local/
+**/*.vtt
+**/*.srt
+**/ready.json
+!examples/
+!examples/meeting/
+!examples/meeting/demo/
+!examples/meeting/demo/ready.json
+!examples/meeting/demo/meeting.vtt
 **/????-??-??.md
 **/.DS_Store
 **/.task/

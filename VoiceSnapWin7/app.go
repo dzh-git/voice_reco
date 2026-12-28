@@ -19,7 +19,7 @@ import (
 	"voicesnap/internal/textproc"
 )
 
-const appVersion = "2.3.0-offline"
+const appVersion = "2.5.0-offline"
 const appName = "VoiceSnap Offline"
 
 type audioRecorder interface {
@@ -47,6 +47,7 @@ type App struct {
 	indicator         overlay.Overlay
 	tray              *Tray
 	bg                backgroundState
+	meet              meetingState
 	mu                sync.Mutex
 	isRecording       bool
 	isProcessing      bool
@@ -69,7 +70,8 @@ func RunApp() error {
 		cfg = config.Default()
 		// An unreadable config may contain a previous opt-out.
 		cfg.DailyJournal = false
-		messageBox(0, "配置读取失败，已暂停每日记录。可在托盘菜单重新开启。", appName, mbOK|mbIconError)
+		cfg.AutoMeeting = false
+		messageBox(0, "配置读取失败，已暂停每日记录和自动会议记录。可在托盘菜单重新开启。", appName, mbOK|mbIconError)
 	}
 	a.cfg = cfg
 	if !EnsureModel() {
@@ -97,6 +99,7 @@ func RunApp() error {
 	go func() { defer a.wg.Done(); a.initEngine() }()
 	a.tray = NewTray(a)
 	a.tray.Run()
+	a.tray.stopMeeting()
 	a.cleanup()
 	return nil
 }

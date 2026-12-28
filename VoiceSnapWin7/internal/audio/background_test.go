@@ -21,21 +21,28 @@ func TestBackgroundSilenceBoundariesAndManualIsolation(t *testing.T) {
 		t.Fatal("silence retained as speech")
 	}
 	r.onData(speech)
-	for range 26 {
+	for range 65 {
+		r.onData(silence)
+	}
+	if len(out) != 0 {
+		t.Fatal("three second thinking pause split the sentence")
+	}
+	r.onData(speech)
+	for range 121 {
 		r.onData(silence)
 	}
 	if len(out) != 1 {
 		t.Fatal("missing short utterance")
 	}
 	first := <-out
-	if len(first.PCM) > 2*BytesPerSecond || first.Start.IsZero() {
+	if len(first.PCM) > 6*BytesPerSecond || first.Start.IsZero() {
 		t.Fatal("unbounded pre-roll or missing timestamp")
 	}
-	for range 601 {
+	for range 2401 {
 		r.onData(speech)
 	}
-	if len(out) != 1 || len((<-out).PCM) != 30*BytesPerSecond {
-		t.Fatal("30 second split failed")
+	if len(out) != 1 || len((<-out).PCM) != 120*BytesPerSecond {
+		t.Fatal("120 second bound failed")
 	}
 	r.beginManual()
 	if len(out) != 1 {
@@ -67,6 +74,55 @@ func TestBackgroundFlushOnDisableAndOverflow(t *testing.T) {
 	if len(out) != 1 || r.DroppedClips() != 1 {
 		t.Fatal("flush or loss indicator failed")
 	}
+}
+
+func TestMeetingRoutesOnlyNonManualFrames(t *testing.T) {
+	var n int
+	r := &Recorder{meeting: func(time.Time, []byte) { n++ }, background: make(chan Clip, 2)}
+	r.onData([]byte{0, 64})
+	r.beginManual()
+	r.onData([]byte{0, 64})
+	r.Stop()
+	r.onData([]byte{0, 64})
+	if n != 2 || len(r.background) != 0 || len(r.segment.PCM) != 0 {
+		t.Fatal("overlapping capture")
+	}
+}
+
+func TestStandbyAndBackgroundShareMic(t *testing.T) {
+	active := false
+	n := 0
+	out := make(chan Clip, 2)
+	r := &Recorder{meeting: func(time.Time, []byte) { n++ }, meetingActive: func() bool { return active }, background: out}
+	r.onData([]byte{0, 64})
+	if len(r.segment.PCM) == 0 {
+		t.Fatal("standby took over background")
+	}
+	active = true
+	r.onData([]byte{0, 64})
+	if len(out) != 1 || len((<-out).PCM) != 2 || len(r.segment.PCM) != 0 {
+		t.Fatal("active meeting did not seal background")
+	}
+	r.beginManual()
+	r.onData([]byte{0, 64})
+	r.Stop()
+	active = false
+	r.onData([]byte{0, 64})
+	if n != 3 || len(r.segment.PCM) != 2 {
+		t.Fatal("manual leaked or background did not resume")
+	}
+}
+
+func TestLocalOutputDevice(t *testing.T) {
+	if os.Getenv("VOICESNAP_AUDIO_TEST") != "1" {
+		t.Skip("requires default playback device")
+	}
+	stop, err := OpenOutput(func(time.Time, []byte) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	stop()
 }
 
 func TestLocalSharedDevice(t *testing.T) {
@@ -115,11 +171,11 @@ func TestBackgroundSimulatedDay(t *testing.T) {
 			r.onData(input)
 			peak = max(peak, len(r.segment.PCM))
 		}
-		if len(out) != 1 || len(r.pcmBuf) != 0 || len(r.segment.PCM) > 16000 || r.DroppedClips() != 0 {
+		if len(out) != 1 || len(r.pcmBuf) != 0 || len(r.segment.PCM) > 48000 || r.DroppedClips() != 0 {
 			t.Fatalf("unexpected buffering at minute %d", minute)
 		}
 		c := <-out
-		if len(c.PCM) != 374400 {
+		if len(c.PCM) != 384000 {
 			t.Fatalf("got %d bytes at minute %d", len(c.PCM), minute)
 		}
 		clear(c.PCM)

@@ -51,27 +51,14 @@ func Append(start time.Time, text, status string) error {
 	if err != nil {
 		return err
 	}
-	return appendEntry(path, start, text, status, "")
+	return appendEntry(path, start, text, status)
 }
 
-// The single FIFO worker cannot commit a later clip before removing this
-// one. A trailing receipt prevents duplicate entries if removal is retried.
-func AppendBackground(start time.Time, text, id string) error {
-	dir, err := BackgroundDirectory()
-	if err != nil {
-		return err
-	}
-	return appendEntry(filepath.Join(dir, start.Format(time.DateOnly)+".md"), start, text, "后台录音", "<!-- "+id+" -->\r\n\r\n")
-}
-
-func appendEntry(path string, start time.Time, text, status, receipt string) (err error) {
+func appendEntry(path string, start time.Time, text, status string) (err error) {
 	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
 	flags := os.O_CREATE | os.O_APPEND | os.O_WRONLY
-	if receipt != "" {
-		flags = os.O_CREATE | os.O_APPEND | os.O_RDWR
-	}
 	f, err := os.OpenFile(path, flags, 0600)
 	if err != nil {
 		return err
@@ -86,15 +73,6 @@ func appendEntry(path string, start time.Time, text, status, receipt string) (er
 		return err
 	}
 	var entry strings.Builder
-	if receipt != "" && info.Size() >= int64(len(receipt)) {
-		tail := make([]byte, len(receipt))
-		if _, err = f.ReadAt(tail, info.Size()-int64(len(tail))); err != nil {
-			return err
-		}
-		if string(tail) == receipt {
-			return f.Sync()
-		}
-	}
 	if info.Size() == 0 {
 		fmt.Fprintf(&entry, "# %s 语音记录\r\n\r\n", start.Format(time.DateOnly))
 		entry.WriteString("> 复盘时想一想：今天做了哪些决定？什么问题反复出现？明天先做哪件事？\r\n\r\n")
@@ -103,7 +81,7 @@ func appendEntry(path string, start time.Time, text, status, receipt string) (er
 	// Indent literal speech so a Markdown viewer won't render links or HTML.
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	entry.WriteString("    " + strings.ReplaceAll(text, "\n", "\r\n    ") + "\r\n\r\n")
-	entry.WriteString(receipt)
+
 	if _, err = f.WriteString(entry.String()); err != nil {
 		return err
 	}
